@@ -150,6 +150,35 @@ test("registry endpoints", async (t) => {
   assert.match(dev.body, /\/dotfiles\/\.bashrc/);
   assert.match(dev.body, /case "\$path" in/);
 
+  // Partial profiles: ?only / ?skip filter the served script.
+  const only = await get("/bootstrap/dev?only=lazygit,fzf");
+  assert.equal(only.status, 200);
+  assert.match(only.body, /"\/lazygit"/);
+  assert.match(only.body, /"\/fzf"/);
+  assert.doesNotMatch(only.body, /"\/docker"/);
+  assert.doesNotMatch(only.body, /"\/tailscale"/);
+  assert.match(only.body, /partial profile \(only: lazygit,fzf\)/);
+
+  const skip = await get("/bootstrap/dev?skip=docker,tailscale");
+  assert.equal(skip.status, 200);
+  assert.match(skip.body, /"\/lazygit"/);
+  assert.doesNotMatch(skip.body, /"\/docker"/);
+  assert.doesNotMatch(skip.body, /"\/tailscale"/);
+  assert.match(skip.body, /partial profile \(skipped: docker,tailscale\)/);
+
+  const onlyDot = await get("/bootstrap/dev?only=bashrc");
+  assert.equal(onlyDot.status, 200);
+  assert.match(onlyDot.body, /"\/dotfiles\/\.bashrc"/);
+  assert.doesNotMatch(onlyDot.body, /"\/lazygit"/);
+
+  const none = await get("/bootstrap/dev?only=nonexistent");
+  assert.equal(none.status, 200);
+  assert.match(none.body, /Nothing to install/);
+
+  // The served script supports INTERACTIVE=1 prompts.
+  assert.match(dev.body, /INTERACTIVE/);
+  assert.match(dev.body, /read -r reply < \/dev\/tty/);
+
   const missing = await get("/no-such-installer");
   assert.equal(missing.status, 404);
   assert.match(missing.body, /Not found/);

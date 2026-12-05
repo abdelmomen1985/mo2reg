@@ -139,6 +139,27 @@ curl -fsSL <registry>/bootstrap/dev | DRY_RUN=1 bash
 A step that fails is reported and the rest still run; the script exits
 non-zero at the end if anything failed.
 
+### Partial profiles
+
+Install only part of a profile — keep the good items, skip the unwanted
+ones:
+
+```sh
+# Only these items:
+curl -fsSL <registry>/bootstrap/dev?only=lazygit,fzf | bash
+
+# Everything except these:
+curl -fsSL <registry>/bootstrap/dev?skip=docker,tailscale | bash
+
+# Pick each item interactively (yes/no per item):
+curl -fsSL <registry>/bootstrap/dev | INTERACTIVE=1 bash
+```
+
+Items are matched by name: `lazygit`, `fzf`, `neovim` for installers;
+`bashrc` matches `/dotfiles/.bashrc`. Both `only` and `skip` can be
+combined; a filter that matches nothing prints a message and exits
+non-zero.
+
 Add your own profile in [`registry.config.mjs`](registry.config.mjs):
 
 ```js

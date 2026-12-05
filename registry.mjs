@@ -112,8 +112,53 @@ curl -fsSL "$REGISTRY$path" | bash
 `;
 }
 
-function bootstrapScript(origin, name, entries) {
+// Matchable keys for a profile entry, so ?only=bashrc finds
+// /dotfiles/.bashrc and ?only=fzf finds /fzf (and /apt/fzf).
+function entryKeys(entry) {
+  if (entry.startsWith("/dotfiles/")) {
+    const rel = entry.slice(10);
+    const base = rel.split("/").pop();
+    return [rel, base, base.replace(/^\./, ""), `dotfiles/${rel}`];
+  }
+  if (entry.startsWith("/apt/")) return [entry.slice(5), entry.slice(1)];
+  return [entry.slice(1)];
+}
+
+// Split a comma list from the URL, keeping only safe characters — the
+// values are reflected into the generated script, so newlines and
+// shell metacharacters must never survive.
+function parseTokenList(value) {
+  if (!value) return null;
+  const tokens = value
+    .split(",")
+    .map((s) => s.trim().toLowerCase().replace(/[^a-z0-9._/-]/g, ""))
+    .filter(Boolean);
+  return tokens.length ? tokens : null;
+}
+
+function filterProfile(entries, only, skip) {
+  const onlyTokens = parseTokenList(only);
+  const skipTokens = parseTokenList(skip);
+  return entries.filter((e) => {
+    const keys = entryKeys(e).map((k) => k.toLowerCase());
+    if (onlyTokens && !onlyTokens.some((t) => keys.includes(t))) return false;
+    if (skipTokens && skipTokens.some((t) => keys.includes(t))) return false;
+    return true;
+  });
+}
+
+function bootstrapScript(origin, name, entries, filter = {}) {
+  if (entries.length === 0) {
+    return `#!/usr/bin/env bash
+echo "Nothing to install: the filter matched no entries in profile ${name}." >&2
+exit 1
+`;
+  }
   const steps = entries.map((p) => `"${p}"`).join(" ");
+  const filterNote =
+    filter.only || filter.skip
+      ? `# partial profile${filter.only ? ` (only: ${filter.only})` : ""}${filter.skip ? ` (skipped: ${filter.skip})` : ""}\n`
+      : "";
   return `#!/usr/bin/env bash
 set -euo pipefail
 
@@ -121,10 +166,19 @@ REGISTRY="\${REGISTRY:-${origin}}"
 export REGISTRY
 
 # mo2reg profile: ${name} (${entries.length} installers)
-# DRY_RUN=1 prints the commands instead of running them.
+${filterNote}# DRY_RUN=1 prints the commands instead of running them.
+# INTERACTIVE=1 asks yes/no for each item before installing it.
 FAILED=0
 for path in ${steps}; do
   echo "==> $path"
+  if [ -n "\${INTERACTIVE:-}" ]; then
+    printf 'Install %s? [Y/n] ' "$path"
+    reply=""
+    read -r reply < /dev/tty 2>/dev/null || reply="y"
+    case "$reply" in
+      n|N|no|NO) echo "Skipped $path"; continue ;;
+    esac
+  fi
   case "$path" in
     /dotfiles/*)
       rel="\${path#/dotfiles/}"
@@ -293,7 +347,7 @@ ${dotfileRows}
 
   <h2>One-command setup</h2>
 ${cards}
-  <p><code>curl -fsSL ${escapeHtml(origin)}/install | bash</code> opens the interactive menu instead. Dry-run any profile: <code>curl -fsSL ${escapeHtml(origin)}/bootstrap/dev | DRY_RUN=1 bash</code></p>
+  <p><code>curl -fsSL ${escapeHtml(origin)}/install | bash</code> opens the interactive menu instead. Dry-run any profile: <code>curl -fsSL ${escapeHtml(origin)}/bootstrap/dev | DRY_RUN=1 bash</code> — or install only part of it: <code>?only=lazygit,fzf</code>, <code>?skip=docker</code>, or pick each item with <code>INTERACTIVE=1</code>.</p>
 
   <h2>Installers</h2>
   <input type="search" id="filter" placeholder="Filter installers…" aria-label="Filter installers">
@@ -441,6 +495,8 @@ const server = http.createServer((req, res) => {
     }
     lines.push("");
     lines.push("Dry run first: curl -fsSL <url> | DRY_RUN=1 bash");
+    lines.push("Partial install: <url>?only=lazygit,fzf or <url>?skip=docker");
+    lines.push("Pick each item: curl -fsSL <url> | INTERACTIVE=1 bash");
     lines.push("");
     return textResponse(res, lines.join("\n"));
   }
@@ -449,7 +505,14 @@ const server = http.createServer((req, res) => {
   if (boot) {
     const name = boot[1];
     if (PROFILES[name]) {
-      return shellResponse(res, bootstrapScript(origin, name, PROFILES[name]));
+      const only = url.searchParams.get("only");
+      const skip = url.searchParams.get("skip");
+      const entries = filterProfile(PROFILES[name], only, skip);
+      const filter = {
+        only: parseTokenList(only)?.join(","),
+        skip: parseTokenList(skip)?.join(","),
+      };
+      return shellResponse(res, bootstrapScript(origin, name, entries, filter));
     }
     const names = Object.keys(PROFILES).join(", ");
     return textResponse(res, `Unknown profile "${name}". Available: ${names}\n`, 404);
