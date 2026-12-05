@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import http from "node:http";
-import { REDIRECTS, APT_PACKAGES, SCRIPTS } from "./registry.config.mjs";
+import { REDIRECTS, APT_PACKAGES, SCRIPTS, PROFILES } from "./registry.config.mjs";
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 8790);
@@ -84,6 +84,36 @@ curl -fsSL "$REGISTRY$path" | bash
 `;
 }
 
+function bootstrapScript(origin, name, entries) {
+  const steps = entries.map((p) => `"${p}"`).join(" ");
+  return `#!/usr/bin/env bash
+set -euo pipefail
+
+REGISTRY="\${REGISTRY:-${origin}}"
+export REGISTRY
+
+# mo2reg profile: ${name} (${entries.length} installers)
+# DRY_RUN=1 prints the commands instead of running them.
+FAILED=0
+for path in ${steps}; do
+  echo "==> $path"
+  if [ -n "\${DRY_RUN:-}" ]; then
+    echo "+ curl -fsSL \\"$REGISTRY$path\\" | bash"
+    continue
+  fi
+  if ! curl -fsSL "$REGISTRY$path" | bash; then
+    echo "FAILED: $path" >&2
+    FAILED=1
+  fi
+done
+if [ "$FAILED" -ne 0 ]; then
+  echo "Profile ${name} finished with failures." >&2
+  exit 1
+fi
+echo "Profile ${name} installed."
+`;
+}
+
 function shellResponse(res, body, status = 200) {
   res.writeHead(status, {
     "content-type": "text/x-shellscript; charset=utf-8",
@@ -108,7 +138,25 @@ function buildIndex(origin) {
   lines.push("");
   lines.push(`  curl -fsSL ${origin}/install | bash   # interactive (fzf) menu`);
   lines.push("");
+  lines.push("Profiles — one command sets up a whole machine:");
+  for (const [name, entries] of Object.entries(PROFILES)) {
+    lines.push(`  curl -fsSL ${origin}/bootstrap/${name} | bash   # ${name}: ${entries.length} installers`);
+  }
+  lines.push("");
   return lines.join("\n");
+}
+
+// Warn at startup about profile entries that match nothing — a typo
+// in a profile should not silently skip an installer.
+for (const [name, entries] of Object.entries(PROFILES)) {
+  for (const p of entries) {
+    const known =
+      REDIRECTS[p] ||
+      SCRIPTS[p] ||
+      APT_PACKAGES.has(p.slice(1)) ||
+      (p.startsWith("/apt/") && /^[a-z0-9][a-z0-9.+-]*$/i.test(p.slice(5)));
+    if (!known) console.error(`profile "${name}": unknown installer ${p}`);
+  }
 }
 
 const server = http.createServer((req, res) => {
@@ -138,6 +186,27 @@ const server = http.createServer((req, res) => {
 
   if (path === "/install" || path === "/i" || path === "/menu") {
     return shellResponse(res, interactiveScript(origin));
+  }
+
+  if (path === "/bootstrap") {
+    const lines = ["Profiles — one command sets up a whole machine:", ""];
+    for (const [name, entries] of Object.entries(PROFILES)) {
+      lines.push(`  curl -fsSL ${origin}/bootstrap/${name} | bash   # ${entries.length} installers`);
+    }
+    lines.push("");
+    lines.push("Dry run first: curl -fsSL <url> | DRY_RUN=1 bash");
+    lines.push("");
+    return textResponse(res, lines.join("\n"));
+  }
+
+  const boot = path.match(/^\/bootstrap\/([a-z0-9][a-z0-9_-]*)$/i);
+  if (boot) {
+    const name = boot[1];
+    if (PROFILES[name]) {
+      return shellResponse(res, bootstrapScript(origin, name, PROFILES[name]));
+    }
+    const names = Object.keys(PROFILES).join(", ");
+    return textResponse(res, `Unknown profile "${name}". Available: ${names}\n`, 404);
   }
 
   if (REDIRECTS[path]) {

@@ -75,6 +75,35 @@ config file over the default one:
 docker run --rm -p 8790:8790 -v ./registry.config.mjs:/app/registry.config.mjs mo2reg
 ```
 
+## Profiles — one-command machine setup
+
+A profile is a list of installers, installed in order by one command:
+
+```sh
+curl -fsSL https://contabo-louai.tail1640e7.ts.net:8090/bootstrap/dev | bash
+```
+
+| Profile | What's in it |
+| --- | --- |
+| `dev` | Everything: tailscale, docker, opencode, micro, bat, rg, jq, uv, starship, zoxide, lazygit, plus the apt tools |
+| `server` | The server set: tailscale, docker, lazygit and the apt tools |
+| `minimal` | Just curl, git, fzf, tmux, htop |
+
+Dry-run first — prints every command instead of running it:
+
+```sh
+curl -fsSL <registry>/bootstrap/dev | DRY_RUN=1 bash
+```
+
+A step that fails is reported and the rest still run; the script exits
+non-zero at the end if anything failed.
+
+Add your own profile in [`registry.config.mjs`](registry.config.mjs):
+
+```js
+PROFILES["laptop"] = ["/tailscale", "/opencode", "/fzf", "/neovim"];
+```
+
 ## Add your own installer
 
 Edit [`registry.config.mjs`](registry.config.mjs) — no code changes needed:

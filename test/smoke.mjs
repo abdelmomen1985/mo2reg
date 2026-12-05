@@ -90,6 +90,23 @@ test("registry endpoints", async (t) => {
   assert.equal(aptNew.status, 200);
   assert.match(aptNew.body, /apt-get install -y neovim/);
 
+  const profiles = await get("/bootstrap");
+  assert.equal(profiles.status, 200);
+  assert.match(profiles.body, /bootstrap\/dev/);
+  assert.match(profiles.body, /bootstrap\/server/);
+  assert.match(profiles.body, /bootstrap\/minimal/);
+
+  const dev = await get("/bootstrap/dev");
+  assert.equal(dev.status, 200);
+  assert.equal(dev.headers["content-type"].split(";")[0], "text/x-shellscript");
+  assert.match(dev.body, /\/tailscale/);
+  assert.match(dev.body, /\/lazygit/);
+  assert.match(dev.body, /DRY_RUN/);
+
+  const unknownProfile = await get("/bootstrap/nope");
+  assert.equal(unknownProfile.status, 404);
+  assert.match(unknownProfile.body, /Unknown profile/);
+
   const missing = await get("/no-such-installer");
   assert.equal(missing.status, 404);
   assert.match(missing.body, /Not found/);

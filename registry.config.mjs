@@ -76,4 +76,22 @@ const SCRIPTS = {
   },
 };
 
-export { REDIRECTS, APT_PACKAGES, SCRIPTS };
+// PROFILES: name -> installer paths, installed in order by
+// /bootstrap/<name>. Add a profile here and it shows up in `/` and
+// `/bootstrap`. Entries are any registry path: a redirect, a script,
+// an apt package (`/fzf`) or `/apt/<pkg>`.
+const PROFILES = {
+  dev: [
+    "/tailscale", "/docker", "/opencode", "/micro", "/bat", "/rg", "/jq",
+    "/uv", "/starship", "/zoxide", "/lazygit",
+    "/fzf", "/tmux", "/htop", "/curl", "/git", "/ripgrep", "/neovim",
+    "/unzip", "/wget",
+  ],
+  server: [
+    "/tailscale", "/docker", "/fzf", "/tmux", "/htop", "/curl", "/git",
+    "/ripgrep", "/neovim", "/unzip", "/wget", "/lazygit",
+  ],
+  minimal: ["/curl", "/git", "/fzf", "/tmux", "/htop"],
+};
+
+export { REDIRECTS, APT_PACKAGES, SCRIPTS, PROFILES };
