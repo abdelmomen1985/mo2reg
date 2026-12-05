@@ -1,0 +1,86 @@
+// Smoke test: boots the real server on a scratch port and checks every
+// endpoint. Run with `npm test`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const PORT = 18790;
+const BASE = `http://127.0.0.1:${PORT}`;
+
+function get(pathname) {
+  return new Promise((resolve, reject) => {
+    http
+      .get(`${BASE}${pathname}`, (res) => {
+        let body = "";
+        res.on("data", (c) => (body += c));
+        res.on("end", () =>
+          resolve({ status: res.statusCode, headers: res.headers, body })
+        );
+      })
+      .on("error", reject);
+  });
+}
+
+async function waitForHealth(tries = 50) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await get("/health");
+      if (r.status === 200 && r.body === "ok\n") return;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("server did not come up");
+}
+
+test("registry endpoints", async (t) => {
+  const child = spawn(process.execPath, ["registry.mjs"], {
+    cwd: root,
+    env: { ...process.env, HOST: "127.0.0.1", PORT: String(PORT) },
+    stdio: "ignore",
+  });
+  t.after(() => child.kill());
+  await waitForHealth();
+
+  const index = await get("/");
+  assert.equal(index.status, 200);
+  assert.match(index.body, /Personal install registry/);
+  assert.match(index.body, /\/opencode/);
+  assert.match(index.body, /\/lazygit/);
+  assert.match(index.body, /\/install/);
+
+  const list = await get("/list");
+  assert.equal(list.status, 200);
+  assert.match(list.body, /^\/opencode\t/m);
+  assert.match(list.body, /^\/lazygit\tinstall script$/m);
+
+  const menu = await get("/install");
+  assert.equal(menu.status, 200);
+  assert.equal(menu.headers["content-type"].split(";")[0], "text/x-shellscript");
+  assert.match(menu.body, /fzf/);
+
+  const redirect = await get("/opencode");
+  assert.equal(redirect.status, 302);
+  assert.equal(redirect.headers.location, "https://opencode.ai/install");
+
+  const lazygit = await get("/lazygit");
+  assert.equal(lazygit.status, 200);
+  assert.match(lazygit.body, /lazygit_/);
+
+  const apt = await get("/fzf");
+  assert.equal(apt.status, 200);
+  assert.match(apt.body, /apt-get install -y fzf/);
+
+  const aptAny = await get("/apt/htop");
+  assert.equal(aptAny.status, 200);
+  assert.match(aptAny.body, /apt-get install -y htop/);
+
+  const missing = await get("/no-such-installer");
+  assert.equal(missing.status, 404);
+  assert.match(missing.body, /Not found/);
+});

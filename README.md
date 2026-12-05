@@ -1,0 +1,100 @@
+# mo2reg
+
+A tiny personal install registry. One file, zero dependencies, plain Node.js.
+
+It serves short installer URLs you can pipe into bash from any machine on
+your private network:
+
+```sh
+curl -fsSL https://registry.example.com/lazygit | bash
+curl -fsSL https://registry.example.com/fzf | bash
+curl -fsSL https://registry.example.com/install | bash   # interactive menu
+```
+
+## What it serves
+
+| Path | What you get |
+| --- | --- |
+| `/` | Plain-text index of every installer |
+| `/health` | `ok` |
+| `/list` | Tab-separated installer list (feeds the fzf menu) |
+| `/install`, `/i`, `/menu` | Interactive installer script (fzf menu, numbered fallback) |
+| `/opencode`, `/micro`, `/bat`, `/rg`, `/jq` | 302 redirect to the upstream installer |
+| `/lazygit` | Full lazygit install script (latest release from GitHub) |
+| `/fzf`, `/tmux`, … | `apt-get install` script for that package |
+| `/apt/<pkg>` | `apt-get install` script for any package name |
+
+## Run it
+
+Requires Node.js 18+.
+
+```sh
+node registry.mjs
+# listening on http://127.0.0.1:8790
+```
+
+Environment variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | Address to bind |
+| `PORT` | `8790` | Port to listen on |
+
+```sh
+npm start        # same as above
+npm test         # smoke test: boots the server and checks every endpoint
+```
+
+### As a service
+
+A ready systemd unit is in [`systemd/mo2reg.service`](systemd/mo2reg.service).
+It binds localhost only and runs hardened (`NoNewPrivileges`,
+`ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`).
+
+```sh
+sudo cp systemd/mo2reg.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mo2reg
+```
+
+Expose it to your other machines through your private network only — for
+example a Tailscale Serve HTTPS endpoint in front of `127.0.0.1:8790`.
+
+## Add your own installer
+
+Edit [`registry.config.mjs`](registry.config.mjs) — no code changes needed:
+
+```js
+// A redirect to an upstream installer:
+REDIRECTS["/mytool"] = "https://example.com/install-mytool";
+
+// A full install script (served as text/x-shellscript):
+SCRIPTS["/mytool"] = { body: `#!/usr/bin/env bash\n...` };
+
+// An apt package (also reachable as /apt/<pkg>):
+APT_PACKAGES.add("mytool");
+```
+
+New entries show up automatically in `/`, `/list`, and the `/install` menu.
+
+## Security model — read this before exposing it
+
+This serves scripts that people pipe straight into bash. There is **no
+authentication by design**: the only access control is the network it
+listens on.
+
+- **Keep it on a private network** (localhost + Tailscale Serve, or a VPN).
+  Do not put it on the public internet. Anyone who can reach it can make
+  your machines run scripts and install any apt package via `/apt/<pkg>`.
+- **You trust the server, not the scripts it points at.** Redirects go to
+  upstream installers (opencode.ai, getmic.ro, webi.sh) — those run their
+  code on your machine, mo2reg just hands you the link.
+- **No checksums (yet).** The lazygit installer fetches the latest release
+  from GitHub without verifying a checksum. Pin a version or verify the
+  checksum if that matters to you.
+- **No rate limiting.** It is a single-file server for personal use; if you
+  expose it more widely, put something in front of it.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
