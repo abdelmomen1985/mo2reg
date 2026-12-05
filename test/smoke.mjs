@@ -11,17 +11,20 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PORT = 18790;
 const BASE = `http://127.0.0.1:${PORT}`;
 
-function get(pathname) {
+function get(pathname, headers) {
   return new Promise((resolve, reject) => {
-    http
-      .get(`${BASE}${pathname}`, (res) => {
+    const req = http.get(
+      `${BASE}${pathname}`,
+      { headers: headers || {} },
+      (res) => {
         let body = "";
         res.on("data", (c) => (body += c));
         res.on("end", () =>
           resolve({ status: res.statusCode, headers: res.headers, body })
         );
-      })
-      .on("error", reject);
+      }
+    );
+    req.on("error", reject);
   });
 }
 
@@ -106,6 +109,26 @@ test("registry endpoints", async (t) => {
   const unknownProfile = await get("/bootstrap/nope");
   assert.equal(unknownProfile.status, 404);
   assert.match(unknownProfile.body, /Unknown profile/);
+
+  // Web UI: browsers (Accept: text/html) get the landing page,
+  // curl (no Accept header) gets plain text.
+  const page = await get("/", { accept: "text/html" });
+  assert.equal(page.status, 200);
+  assert.match(page.headers["content-type"], /text\/html/);
+  assert.match(page.body, /<title>mo2reg/);
+  assert.match(page.body, /bootstrap\/dev/);
+  assert.match(page.body, /id="filter"/);
+  assert.match(page.body, /data-cmd="curl -fsSL/);
+
+  const ui = await get("/ui");
+  assert.equal(ui.status, 200);
+  assert.match(ui.headers["content-type"], /text\/html/);
+  assert.match(ui.body, /<title>mo2reg/);
+
+  const plain = await get("/", { accept: "*/*" });
+  assert.equal(plain.status, 200);
+  assert.match(plain.headers["content-type"], /text\/plain/);
+  assert.match(plain.body, /Personal install registry/);
 
   const missing = await get("/no-such-installer");
   assert.equal(missing.status, 404);

@@ -75,6 +75,15 @@ config file over the default one:
 docker run --rm -p 8790:8790 -v ./registry.config.mjs:/app/registry.config.mjs mo2reg
 ```
 
+## Web UI
+
+Open the registry URL in a browser — for example
+https://contabo-louai.tail1640e7.ts.net:8090/ — and you get a landing page:
+profile cards with one-click copy, a filterable installer table with the
+exact command for each one, and copy buttons everywhere. `curl` still gets
+the plain-text index (`/ui` always serves the page). No JavaScript
+frameworks, no external assets — one self-contained page.
+
 ## Profiles — one-command machine setup
 
 A profile is a list of installers, installed in order by one command:

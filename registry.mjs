@@ -122,6 +122,164 @@ function shellResponse(res, body, status = 200) {
   res.end(body);
 }
 
+function htmlResponse(res, body, status = 200) {
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  res.end(body);
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+// Landing page for browsers. curl (Accept: */*) still gets the plain-text
+// index from `/`; a browser asking for text/html gets this page, and
+// `/ui` always serves it.
+function landingPage(origin) {
+  const rows = installerEntries()
+    .map(({ path, detail }) => {
+      const cmd = `curl -fsSL ${origin}${path} | bash`;
+      return `<tr data-search="${escapeHtml(path)} ${escapeHtml(detail)}">
+      <td><code>${escapeHtml(path)}</code></td>
+      <td>${escapeHtml(detail)}</td>
+      <td><code class="cmd">${escapeHtml(cmd)}</code></td>
+      <td><button class="copy" data-cmd="${escapeHtml(cmd)}">Copy</button></td>
+    </tr>`;
+    })
+    .join("\n");
+  const cards = Object.entries(PROFILES)
+    .map(([name, entries]) => {
+      const cmd = `curl -fsSL ${origin}/bootstrap/${name} | bash`;
+      const chips = entries
+        .map((p) => `<span class="chip">${escapeHtml(p.slice(1))}</span>`)
+        .join("");
+      return `<section class="card">
+    <h3>${escapeHtml(name)} <span class="count">${entries.length} installers</span></h3>
+    <div class="chips">${chips}</div>
+    <div class="cmdrow"><code>${escapeHtml(cmd)}</code><button class="copy" data-cmd="${escapeHtml(cmd)}">Copy</button></div>
+  </section>`;
+    })
+    .join("\n");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mo2reg — personal install registry</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; background: #f7f5f0; color: #1c1a17; }
+  main { max-width: 920px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 2.2rem; margin: 0; letter-spacing: -0.02em; }
+  h1 span { color: #b45309; }
+  header p { margin: 6px 0 0; color: #6b6560; font-size: 1.05rem; }
+  h2 { font-size: 1.25rem; margin: 32px 0 12px; }
+  h3 { margin: 0 0 10px; font-size: 1.05rem; }
+  .card { background: #fffdf9; border: 1px solid #e5ddd0; border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
+  .count { font-size: 0.8rem; font-weight: 400; color: #6b6560; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip { background: #f0ebe2; border-radius: 999px; padding: 2px 10px; font-size: 0.85rem; font-family: ui-monospace, monospace; }
+  .cmdrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .cmdrow code, td code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem; }
+  .cmdrow code { background: #1c1a17; color: #f7f5f0; border-radius: 6px; padding: 8px 12px; overflow-x: auto; }
+  button.copy { border: 1px solid #d6cdbd; background: #fff; color: #1c1a17; border-radius: 8px; padding: 7px 14px; font-size: 0.9rem; cursor: pointer; }
+  button.copy:hover { background: #f0ebe2; }
+  button.copy.done { background: #166534; border-color: #166534; color: #fff; }
+  input[type="search"] { width: 100%; padding: 10px 14px; font-size: 1rem; border: 1px solid #d6cdbd; border-radius: 8px; background: #fffdf9; color: inherit; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; background: #fffdf9; border: 1px solid #e5ddd0; border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #efe9dd; vertical-align: top; }
+  th { font-size: 0.85rem; color: #6b6560; }
+  tr:last-child td { border-bottom: none; }
+  td .cmd { word-break: break-all; }
+  footer { margin-top: 36px; color: #6b6560; font-size: 0.9rem; }
+  footer a { color: #b45309; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #171512; color: #e8e2d9; }
+    header p, .count, th, footer { color: #a39a8d; }
+    .card, table, input[type="search"] { background: #211e1a; border-color: #3a352f; }
+    .chip { background: #2e2a25; }
+    button.copy { background: #211e1a; color: #e8e2d9; border-color: #4a443c; }
+    button.copy:hover { background: #2e2a25; }
+    th, td { border-color: #2e2a25; }
+  }
+  @media (max-width: 640px) {
+    td:nth-child(2), th:nth-child(2) { display: none; }
+    .cmdrow code { font-size: 0.75rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>mo2reg<span>.</span></h1>
+    <p>Personal install registry — one command sets up a whole machine.</p>
+  </header>
+
+  <h2>One-command setup</h2>
+${cards}
+  <p><code>curl -fsSL ${escapeHtml(origin)}/install | bash</code> opens the interactive menu instead. Dry-run any profile: <code>curl -fsSL ${escapeHtml(origin)}/bootstrap/dev | DRY_RUN=1 bash</code></p>
+
+  <h2>Installers</h2>
+  <input type="search" id="filter" placeholder="Filter installers…" aria-label="Filter installers">
+  <table>
+    <thead><tr><th>Path</th><th>What it does</th><th>Command</th><th></th></tr></thead>
+    <tbody id="rows">
+${rows}
+    </tbody>
+  </table>
+
+  <footer>
+    <p>Private network only — anyone who can reach this server can run scripts on your machines. Source: <a href="https://github.com/abdelmomen1985/mo2reg">github.com/abdelmomen1985/mo2reg</a></p>
+  </footer>
+</main>
+<script>
+(function () {
+  var filter = document.getElementById("filter");
+  var rows = document.querySelectorAll("#rows tr");
+  filter.addEventListener("input", function () {
+    var q = filter.value.toLowerCase();
+    rows.forEach(function (row) {
+      row.style.display = row.getAttribute("data-search").toLowerCase().indexOf(q) === -1 ? "none" : "";
+    });
+  });
+  document.querySelectorAll("button.copy").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var cmd = btn.getAttribute("data-cmd");
+      function done() {
+        btn.textContent = "Copied";
+        btn.classList.add("done");
+        setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1500);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(cmd).then(done, function () { fallback(); });
+      } else {
+        fallback();
+      }
+      function fallback() {
+        var ta = document.createElement("textarea");
+        ta.value = cmd;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); done(); } catch (e) { /* clipboard unavailable */ }
+        document.body.removeChild(ta);
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>
+`;
+}
+
 function textResponse(res, body, status = 200) {
   res.writeHead(status, {
     "content-type": "text/plain; charset=utf-8",
@@ -169,7 +327,15 @@ const server = http.createServer((req, res) => {
   const origin = `${proto}://${host}`;
 
   if (path === "/" || path === "/index") {
+    const accept = req.headers.accept || "";
+    if (accept.includes("text/html")) {
+      return htmlResponse(res, landingPage(origin));
+    }
     return textResponse(res, buildIndex(origin));
+  }
+
+  if (path === "/ui") {
+    return htmlResponse(res, landingPage(origin));
   }
 
   if (path === "/health") {
