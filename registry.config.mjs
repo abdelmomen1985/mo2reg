@@ -12,9 +12,14 @@ const REDIRECTS = {
   "/bat": "https://webi.sh/bat",
   "/rg": "https://webi.sh/rg",
   "/jq": "https://webi.sh/jq",
+  "/tailscale": "https://tailscale.com/install.sh",
+  "/docker": "https://get.docker.com",
+  "/uv": "https://astral.sh/uv/install.sh",
+  "/starship": "https://starship.rs/install.sh",
+  "/zoxide": "https://webi.sh/zoxide",
 };
 
-const APT_PACKAGES = new Set(["fzf", "tmux", "htop", "curl", "git", "ripgrep"]);
+const APT_PACKAGES = new Set(["fzf", "tmux", "htop", "curl", "git", "ripgrep", "neovim", "unzip", "wget"]);
 
 const LAZYGIT_SCRIPT = `#!/usr/bin/env bash
 set -euo pipefail
@@ -24,8 +29,8 @@ OS=$(uname -s)
 ARCH=$(uname -m)
 
 case "$OS" in
-  Linux)  OS_NAME="Linux" ;;
-  Darwin) OS_NAME="Darwin" ;;
+  Linux)  OS_NAME="linux" ;;
+  Darwin) OS_NAME="darwin" ;;
   *) echo "Unsupported OS: $OS"; exit 1 ;;
 esac
 
@@ -38,11 +43,25 @@ esac
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-URL="https://github.com/jesseduffield/lazygit/releases/download/v\${LAZYGIT_VERSION}/lazygit_\${LAZYGIT_VERSION}_\${OS_NAME}_\${ARCH_NAME}.tar.gz"
+FILE="lazygit_\${LAZYGIT_VERSION}_\${OS_NAME}_\${ARCH_NAME}.tar.gz"
+URL="https://github.com/jesseduffield/lazygit/releases/download/v\${LAZYGIT_VERSION}/$FILE"
 echo "Installing lazygit v\${LAZYGIT_VERSION}..."
 
-curl -fsSL "$URL" -o "$TMP_DIR/lazygit.tar.gz"
-tar -xzf "$TMP_DIR/lazygit.tar.gz" -C "$TMP_DIR" lazygit
+CHECKSUMS_URL="https://github.com/jesseduffield/lazygit/releases/download/v\${LAZYGIT_VERSION}/checksums.txt"
+curl -fsSL "$URL" -o "$TMP_DIR/$FILE"
+curl -fsSL "$CHECKSUMS_URL" -o "$TMP_DIR/checksums.txt"
+
+if command -v sha256sum >/dev/null 2>&1; then
+  CHECK_CMD="sha256sum -c -"
+elif command -v shasum >/dev/null 2>&1; then
+  CHECK_CMD="shasum -a 256 -c -"
+else
+  echo "No SHA-256 checker found (need sha256sum or shasum); refusing to install unverified." >&2
+  exit 1
+fi
+(cd "$TMP_DIR" && grep -F "$FILE" checksums.txt | $CHECK_CMD) || { echo "Checksum verification failed for $FILE" >&2; exit 1; }
+echo "Checksum verified."
+tar -xzf "$TMP_DIR/$FILE" -C "$TMP_DIR" lazygit
 
 INSTALL_DIR="\${INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$INSTALL_DIR"

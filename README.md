@@ -19,9 +19,9 @@ curl -fsSL https://registry.example.com/install | bash   # interactive menu
 | `/health` | `ok` |
 | `/list` | Tab-separated installer list (feeds the fzf menu) |
 | `/install`, `/i`, `/menu` | Interactive installer script (fzf menu, numbered fallback) |
-| `/opencode`, `/micro`, `/bat`, `/rg`, `/jq` | 302 redirect to the upstream installer |
+| `/opencode`, `/micro`, `/bat`, `/rg`, `/jq`, `/tailscale`, `/docker`, `/uv`, `/starship`, `/zoxide` | 302 redirect to the upstream installer |
 | `/lazygit` | Full lazygit install script (latest release from GitHub) |
-| `/fzf`, `/tmux`, … | `apt-get install` script for that package |
+| `/fzf`, `/tmux`, `/neovim`, `/unzip`, … | `apt-get install` script for that package |
 | `/apt/<pkg>` | `apt-get install` script for any package name |
 
 ## Run it
@@ -60,6 +60,21 @@ sudo systemctl enable --now mo2reg
 Expose it to your other machines through your private network only — for
 example a Tailscale Serve HTTPS endpoint in front of `127.0.0.1:8790`.
 
+### With Docker
+
+```sh
+docker build -t mo2reg .
+docker run --rm -p 8790:8790 mo2reg
+```
+
+The image is `node:24-alpine` plus the three app files; it listens on
+`0.0.0.0:8790` inside the container. To use your own installers, mount a
+config file over the default one:
+
+```sh
+docker run --rm -p 8790:8790 -v ./registry.config.mjs:/app/registry.config.mjs mo2reg
+```
+
 ## Add your own installer
 
 Edit [`registry.config.mjs`](registry.config.mjs) — no code changes needed:
@@ -89,9 +104,11 @@ listens on.
 - **You trust the server, not the scripts it points at.** Redirects go to
   upstream installers (opencode.ai, getmic.ro, webi.sh) — those run their
   code on your machine, mo2reg just hands you the link.
-- **No checksums (yet).** The lazygit installer fetches the latest release
-  from GitHub without verifying a checksum. Pin a version or verify the
-  checksum if that matters to you.
+- **Downloads are verified where possible.** The lazygit installer checks
+  the downloaded tarball against the release's `checksums.txt` (SHA-256)
+  and refuses to install on mismatch or when no checker (`sha256sum` /
+  `shasum`) is available. Redirects, by contrast, hand you the upstream
+  installer's own script — see the next point.
 - **No rate limiting.** It is a single-file server for personal use; if you
   expose it more widely, put something in front of it.
 

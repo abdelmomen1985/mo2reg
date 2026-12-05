@@ -68,9 +68,15 @@ test("registry endpoints", async (t) => {
   assert.equal(redirect.status, 302);
   assert.equal(redirect.headers.location, "https://opencode.ai/install");
 
+  const tailscale = await get("/tailscale");
+  assert.equal(tailscale.status, 302);
+  assert.equal(tailscale.headers.location, "https://tailscale.com/install.sh");
+
   const lazygit = await get("/lazygit");
   assert.equal(lazygit.status, 200);
   assert.match(lazygit.body, /lazygit_/);
+  assert.match(lazygit.body, /Checksum verified/);
+  assert.match(lazygit.body, /sha256sum/);
 
   const apt = await get("/fzf");
   assert.equal(apt.status, 200);
@@ -79,6 +85,10 @@ test("registry endpoints", async (t) => {
   const aptAny = await get("/apt/htop");
   assert.equal(aptAny.status, 200);
   assert.match(aptAny.body, /apt-get install -y htop/);
+
+  const aptNew = await get("/neovim");
+  assert.equal(aptNew.status, 200);
+  assert.match(aptNew.body, /apt-get install -y neovim/);
 
   const missing = await get("/no-such-installer");
   assert.equal(missing.status, 404);
