@@ -84,6 +84,38 @@ exact command for each one, and copy buttons everywhere. `curl` still gets
 the plain-text index (`/ui` always serves the page). No JavaScript
 frameworks, no external assets — one self-contained page.
 
+## Dotfiles in profiles
+
+Profiles install tools **and** configs. Files in the repo's
+[`dotfiles/`](dotfiles/) directory are served at `/dotfiles/<path>` and map
+to the same path under the machine's home directory:
+
+| Registry path | Installed to |
+| --- | --- |
+| `/dotfiles/.bashrc` | `~/.bashrc` |
+| `/dotfiles/.config/starship.toml` | `~/.config/starship.toml` |
+
+Add a dotfile to a profile with one line in
+[`registry.config.mjs`](registry.config.mjs):
+
+```js
+dev: ["/opencode", "/fzf", "/dotfiles/.bashrc", "/dotfiles/.vimrc"]
+```
+
+An existing target file is backed up to `<file>.mo2reg-bak` first (only if
+no backup exists yet), and parent directories are created as needed. Dry
+run shows the exact fetch commands:
+
+```sh
+curl -fsSL <registry>/bootstrap/dev | DRY_RUN=1 bash
+```
+
+Or fetch a single file without a profile:
+
+```sh
+curl -fsSL <registry>/dotfiles/.bashrc -o ~/.bashrc
+```
+
 ## Profiles — one-command machine setup
 
 A profile is a list of installers, installed in order by one command:

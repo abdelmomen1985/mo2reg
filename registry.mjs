@@ -1,9 +1,37 @@
 #!/usr/bin/env node
 import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { REDIRECTS, APT_PACKAGES, SCRIPTS, PROFILES } from "./registry.config.mjs";
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 8790);
+
+// Dotfiles live in dotfiles/ next to this file. A profile entry
+// "/dotfiles/<rel>" installs that file to "$HOME/<rel>".
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const DOTFILES_DIR = path.join(ROOT, "dotfiles");
+
+// Recursive list of files under dotfiles/, as paths relative to it.
+function listDotfiles(dir = DOTFILES_DIR, prefix = "") {
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) out.push(...listDotfiles(path.join(dir, entry.name), rel));
+    else if (entry.isFile()) out.push(rel);
+  }
+  return out.sort();
+}
+
+// Resolve a dotfile path, or null if it escapes the dotfiles directory.
+function resolveDotfile(rel) {
+  if (!rel || rel.includes("..") || rel.startsWith("/")) return null;
+  const full = path.resolve(DOTFILES_DIR, rel);
+  if (full !== DOTFILES_DIR && !full.startsWith(DOTFILES_DIR + path.sep)) return null;
+  return full;
+}
 
 
 
@@ -97,14 +125,32 @@ export REGISTRY
 FAILED=0
 for path in ${steps}; do
   echo "==> $path"
-  if [ -n "\${DRY_RUN:-}" ]; then
-    echo "+ curl -fsSL \\"$REGISTRY$path\\" | bash"
-    continue
-  fi
-  if ! curl -fsSL "$REGISTRY$path" | bash; then
-    echo "FAILED: $path" >&2
-    FAILED=1
-  fi
+  case "$path" in
+    /dotfiles/*)
+      rel="\${path#/dotfiles/}"
+      target="$HOME/$rel"
+      if [ -n "\${DRY_RUN:-}" ]; then
+        echo "+ curl -fsSL \\"$REGISTRY$path\\" -o \\"$target\\""
+        continue
+      fi
+      mkdir -p "$(dirname "$target")"
+      if [ -e "$target" ] && [ ! -e "$target.mo2reg-bak" ]; then
+        cp "$target" "$target.mo2reg-bak"
+        echo "Backed up existing $target"
+      fi
+      curl -fsSL "$REGISTRY$path" -o "$target"
+      ;;
+    *)
+      if [ -n "\${DRY_RUN:-}" ]; then
+        echo "+ curl -fsSL \\"$REGISTRY$path\\" | bash"
+        continue
+      fi
+      if ! curl -fsSL "$REGISTRY$path" | bash; then
+        echo "FAILED: $path" >&2
+        FAILED=1
+      fi
+      ;;
+  esac
 done
 if [ "$FAILED" -ne 0 ]; then
   echo "Profile ${name} finished with failures." >&2
@@ -166,6 +212,28 @@ function landingPage(origin) {
   </section>`;
     })
     .join("\n");
+  const dotfileRows = listDotfiles()
+    .map((rel) => {
+      const cmd = `curl -fsSL ${origin}/dotfiles/${rel} -o ~/${rel}`;
+      return `<tr data-search="dotfile ${escapeHtml(rel)}">
+      <td><code>~/${escapeHtml(rel)}</code></td>
+      <td>dotfile</td>
+      <td><code class="cmd">${escapeHtml(cmd)}</code></td>
+      <td><button class="copy" data-cmd="${escapeHtml(cmd)}">Copy</button></td>
+    </tr>`;
+    })
+    .join("\n");
+  const dotfilesSection = dotfileRows
+    ? `
+  <h2>Dotfiles</h2>
+  <p>Installed by profiles into your home directory. An existing file is backed up to <code>*.mo2reg-bak</code> first.</p>
+  <table>
+    <thead><tr><th>Target</th><th>What it is</th><th>Command</th><th></th></tr></thead>
+    <tbody>
+${dotfileRows}
+    </tbody>
+  </table>`
+    : "";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -235,6 +303,7 @@ ${cards}
 ${rows}
     </tbody>
   </table>
+${dotfilesSection}
 
   <footer>
     <p>Private network only — anyone who can reach this server can run scripts on your machines. Source: <a href="https://github.com/abdelmomen1985/mo2reg">github.com/abdelmomen1985/mo2reg</a></p>
@@ -243,7 +312,7 @@ ${rows}
 <script>
 (function () {
   var filter = document.getElementById("filter");
-  var rows = document.querySelectorAll("#rows tr");
+  var rows = document.querySelectorAll("tbody tr");
   filter.addEventListener("input", function () {
     var q = filter.value.toLowerCase();
     rows.forEach(function (row) {
@@ -300,6 +369,14 @@ function buildIndex(origin) {
   for (const [name, entries] of Object.entries(PROFILES)) {
     lines.push(`  curl -fsSL ${origin}/bootstrap/${name} | bash   # ${name}: ${entries.length} installers`);
   }
+  const dotfiles = listDotfiles();
+  if (dotfiles.length) {
+    lines.push("");
+    lines.push("Dotfiles — fetched by profiles into $HOME:");
+    for (const rel of dotfiles) {
+      lines.push(`  curl -fsSL ${origin}/dotfiles/${rel} -o ~/${rel}`);
+    }
+  }
   lines.push("");
   return lines.join("\n");
 }
@@ -312,7 +389,10 @@ for (const [name, entries] of Object.entries(PROFILES)) {
       REDIRECTS[p] ||
       SCRIPTS[p] ||
       APT_PACKAGES.has(p.slice(1)) ||
-      (p.startsWith("/apt/") && /^[a-z0-9][a-z0-9.+-]*$/i.test(p.slice(5)));
+      (p.startsWith("/apt/") && /^[a-z0-9][a-z0-9.+-]*$/i.test(p.slice(5))) ||
+      (p.startsWith("/dotfiles/") &&
+        resolveDotfile(p.slice(10)) &&
+        fs.existsSync(resolveDotfile(p.slice(10))));
     if (!known) console.error(`profile "${name}": unknown installer ${p}`);
   }
 }
@@ -373,6 +453,26 @@ const server = http.createServer((req, res) => {
     }
     const names = Object.keys(PROFILES).join(", ");
     return textResponse(res, `Unknown profile "${name}". Available: ${names}\n`, 404);
+  }
+
+  if (path === "/dotfiles") {
+    const files = listDotfiles();
+    const body = files.map((rel) => `/dotfiles/${rel}\t-> ~/${rel}`).join("\n") + "\n";
+    return textResponse(res, body);
+  }
+
+  if (path.startsWith("/dotfiles/")) {
+    let rel;
+    try {
+      rel = decodeURIComponent(path.slice(10));
+    } catch {
+      return textResponse(res, "Dotfile not found.\n", 404);
+    }
+    const full = resolveDotfile(rel);
+    if (full && fs.existsSync(full) && fs.statSync(full).isFile()) {
+      return textResponse(res, fs.readFileSync(full, "utf-8"));
+    }
+    return textResponse(res, "Dotfile not found.\n", 404);
   }
 
   if (REDIRECTS[path]) {

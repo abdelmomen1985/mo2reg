@@ -130,6 +130,26 @@ test("registry endpoints", async (t) => {
   assert.match(plain.headers["content-type"], /text\/plain/);
   assert.match(plain.body, /Personal install registry/);
 
+  // Dotfiles: listing, single file, traversal blocked, profile wiring.
+  const dotList = await get("/dotfiles");
+  assert.equal(dotList.status, 200);
+  assert.match(dotList.body, /\/dotfiles\/\.bashrc\t-> ~\/\.bashrc/);
+  assert.match(dotList.body, /\/dotfiles\/\.config\/starship\.toml/);
+
+  const bashrc = await get("/dotfiles/.bashrc");
+  assert.equal(bashrc.status, 200);
+  assert.match(bashrc.body, /Managed by mo2reg/);
+  assert.match(bashrc.body, /starship init bash/);
+
+  const traversal = await get("/dotfiles/%2e%2e%2fregistry.mjs");
+  assert.equal(traversal.status, 404);
+
+  const missingDot = await get("/dotfiles/.nope");
+  assert.equal(missingDot.status, 404);
+
+  assert.match(dev.body, /\/dotfiles\/\.bashrc/);
+  assert.match(dev.body, /case "\$path" in/);
+
   const missing = await get("/no-such-installer");
   assert.equal(missing.status, 404);
   assert.match(missing.body, /Not found/);

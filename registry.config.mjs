@@ -86,10 +86,13 @@ const PROFILES = {
     "/uv", "/starship", "/zoxide", "/lazygit",
     "/fzf", "/tmux", "/htop", "/curl", "/git", "/ripgrep", "/neovim",
     "/unzip", "/wget",
+    "/dotfiles/.bashrc", "/dotfiles/.vimrc", "/dotfiles/.tmux.conf",
+    "/dotfiles/.config/starship.toml",
   ],
   server: [
     "/tailscale", "/docker", "/fzf", "/tmux", "/htop", "/curl", "/git",
     "/ripgrep", "/neovim", "/unzip", "/wget", "/lazygit",
+    "/dotfiles/.bashrc", "/dotfiles/.tmux.conf",
   ],
   minimal: ["/curl", "/git", "/fzf", "/tmux", "/htop"],
 };
