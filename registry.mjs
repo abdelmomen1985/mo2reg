@@ -2,6 +2,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { REDIRECTS, APT_PACKAGES, SCRIPTS, PROFILES } from "./registry.config.mjs";
 
@@ -11,6 +12,16 @@ const PORT = Number(process.env.PORT || 8790);
 // Dotfiles live in dotfiles/ next to this file. A profile entry
 // "/dotfiles/<rel>" installs that file to "$HOME/<rel>".
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+// Version info shown by /version and in the landing page footer, so you
+// can see whether the running server matches the repo.
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf-8")).version;
+let COMMIT = "unknown";
+try {
+  COMMIT = execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf-8", timeout: 5000 }).trim();
+} catch {
+  // Not a git checkout (e.g. Docker image without .git) — that's fine.
+}
 const DOTFILES_DIR = path.join(ROOT, "dotfiles");
 
 // Recursive list of files under dotfiles/, as paths relative to it.
@@ -360,7 +371,7 @@ ${rows}
 ${dotfilesSection}
 
   <footer>
-    <p>Private network only — anyone who can reach this server can run scripts on your machines. Source: <a href="https://github.com/abdelmomen1985/mo2reg">github.com/abdelmomen1985/mo2reg</a></p>
+    <p>Private network only — anyone who can reach this server can run scripts on your machines. Source: <a href="https://github.com/abdelmomen1985/mo2reg">github.com/abdelmomen1985/mo2reg</a>${COMMIT === "unknown" ? "" : ` · running <a href="https://github.com/abdelmomen1985/mo2reg/commit/${COMMIT}">${escapeHtml(COMMIT.slice(0, 7))}</a>`}</p>
   </footer>
 </main>
 <script>
@@ -474,6 +485,14 @@ const server = http.createServer((req, res) => {
 
   if (path === "/health") {
     return textResponse(res, "ok\n");
+  }
+
+  if (path === "/version") {
+    res.writeHead(200, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    });
+    return res.end(JSON.stringify({ version: VERSION, commit: COMMIT, branch: "main" }) + "\n");
   }
 
   if (path === "/list") {

@@ -1,0 +1,9 @@
+[Unit]
+Description=mo2reg self-update (pull latest main, test, restart)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/m2mn2/mo2reg
+ExecStart=/home/m2mn2/mo2reg/scripts/self-update.sh mo2reg

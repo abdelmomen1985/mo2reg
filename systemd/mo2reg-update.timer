@@ -1,0 +1,10 @@
+[Unit]
+Description=Check hourly for mo2reg updates
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -179,6 +179,18 @@ test("registry endpoints", async (t) => {
   assert.match(dev.body, /INTERACTIVE/);
   assert.match(dev.body, /read -r reply < \/dev\/tty/);
 
+  // /version reports the running commit.
+  const version = await get("/version");
+  assert.equal(version.status, 200);
+  assert.match(version.headers["content-type"], /application\/json/);
+  const info = JSON.parse(version.body);
+  assert.equal(info.version, "0.1.0");
+  assert.match(info.commit, /^[0-9a-f]{40}$/);
+  assert.equal(info.branch, "main");
+
+  // The landing page footer shows the running commit.
+  assert.match(page.body, new RegExp(info.commit.slice(0, 7)));
+
   const missing = await get("/no-such-installer");
   assert.equal(missing.status, 404);
   assert.match(missing.body, /Not found/);

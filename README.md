@@ -116,6 +116,32 @@ Or fetch a single file without a profile:
 curl -fsSL <registry>/dotfiles/.bashrc -o ~/.bashrc
 ```
 
+## Self-update
+
+The server can update itself from GitHub — no manual sync:
+
+```sh
+sudo cp systemd/mo2reg-update.service systemd/mo2reg-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mo2reg-update.timer
+```
+
+Once an hour the timer runs [`scripts/self-update.sh`](scripts/self-update.sh):
+it fetches `origin/main`, and only if the server is behind, pulls
+(fast-forward only), runs the smoke test, and restarts the service. If the
+test fails it rolls back to the previous commit and leaves the running
+service untouched. It refuses to run with a dirty working tree.
+
+Check what the running server is on:
+
+```sh
+curl <registry>/version
+# {"version":"0.1.0","commit":"7455310...","branch":"main"}
+```
+
+The landing page footer shows the same commit. To update by hand:
+`npm run update` (or `systemctl start mo2reg-update`).
+
 ## Profiles — one-command machine setup
 
 A profile is a list of installers, installed in order by one command:
