@@ -191,6 +191,35 @@ test("registry endpoints", async (t) => {
   // The landing page footer shows the running commit.
   assert.match(page.body, new RegExp(info.commit.slice(0, 7)));
 
+  // Pinned versions: /lazygit/<semver> serves the same script with the
+  // version baked in; anything else is a 404.
+  const pinned = await get("/lazygit/0.67.0");
+  assert.equal(pinned.status, 200);
+  assert.match(pinned.body, /LAZYGIT_VERSION="0.67.0"/);
+  assert.match(pinned.body, /Checksum verified/);
+  assert.doesNotMatch(pinned.body, /releases\/latest/);
+
+  const badVersion = await get("/lazygit/abc");
+  assert.equal(badVersion.status, 404);
+  const shortVersion = await get("/lazygit/0.67");
+  assert.equal(shortVersion.status, 404);
+
+  // Install log: installer fetches are logged, /health is not.
+  await get("/opencode");
+  await get("/lazygit/0.67.0");
+  await get("/health");
+  const log = await get("/log");
+  assert.equal(log.status, 200);
+  const entries = JSON.parse(log.body);
+  assert.ok(Array.isArray(entries));
+  const paths = entries.map((e) => e.path);
+  assert.ok(paths.includes("/opencode"));
+  assert.ok(paths.includes("/lazygit/0.67.0"));
+  assert.ok(!paths.includes("/health"));
+  const last = entries[entries.length - 1];
+  assert.match(last.ts, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(typeof last.status, "number");
+
   const missing = await get("/no-such-installer");
   assert.equal(missing.status, 404);
   assert.match(missing.body, /Not found/);

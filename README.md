@@ -116,6 +116,41 @@ Or fetch a single file without a profile:
 curl -fsSL <registry>/dotfiles/.bashrc -o ~/.bashrc
 ```
 
+## Pinned versions
+
+Install a specific version instead of latest — reproducible setups, and
+a way back when a new release breaks something:
+
+```sh
+curl -fsSL <registry>/lazygit/0.67.0 | bash
+```
+
+The pinned script is the same script with the version baked in, and the
+checksum check still applies. Profiles can pin too:
+
+```js
+dev: ["/lazygit/0.67.0", "/fzf"]
+```
+
+`?only=lazygit` still matches a pinned entry. Only lazygit supports
+versions today — it's the only installer that downloads a versioned
+release.
+
+## Install log
+
+Every installer fetch is logged — path, time, status, client IP and
+user-agent — to `data/installs.jsonl` (one JSON object per line, local to
+the server, never synced to git). The landing page shows the last 10, and
+`/log` returns the last 50 as JSON (`?n=` up to 500):
+
+```sh
+curl <registry>/log
+```
+
+The log rotates at 10 MB (the old file becomes `installs.jsonl.1`).
+`/health`, `/version`, `/ui`, `/` and `/list` are not logged — only
+actual installs.
+
 ## Self-update
 
 The server can update itself from GitHub — no manual sync:

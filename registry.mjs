@@ -13,8 +13,42 @@ const PORT = Number(process.env.PORT || 8790);
 // "/dotfiles/<rel>" installs that file to "$HOME/<rel>".
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
-// Version info shown by /version and in the landing page footer, so you
-// can see whether the running server matches the repo.
+// Install log: every installer fetch (redirect, script, apt package,
+// bootstrap, dotfile) is appended as one JSON line, so you can see what
+// was installed where. Lives in data/ (gitignored, never synced), rotates
+// at 10 MB. /health, /version, /ui, / and /list are not logged.
+const LOG_FILE = path.join(ROOT, "data", "installs.jsonl");
+const LOG_MAX_BYTES = 10 * 1024 * 1024;
+
+function logInstall(req, pathname, status) {
+  try {
+    fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > LOG_MAX_BYTES) {
+      fs.renameSync(LOG_FILE, LOG_FILE + ".1");
+    }
+    const entry = {
+      ts: new Date().toISOString(),
+      ip: req.socket.remoteAddress || "",
+      ua: req.headers["user-agent"] || "",
+      path: pathname,
+      status,
+    };
+    fs.appendFileSync(LOG_FILE, JSON.stringify(entry) + "\n");
+  } catch {
+    // Logging must never break an install.
+  }
+}
+
+// Newest-first recent entries, capped at n.
+function readRecentInstalls(n) {
+  try {
+    if (!fs.existsSync(LOG_FILE)) return [];
+    const lines = fs.readFileSync(LOG_FILE, "utf-8").trim().split("\n").filter(Boolean);
+    return lines.slice(-n).reverse().map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+}
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf-8")).version;
 let COMMIT = "unknown";
 try {
@@ -132,6 +166,8 @@ function entryKeys(entry) {
     return [rel, base, base.replace(/^\./, ""), `dotfiles/${rel}`];
   }
   if (entry.startsWith("/apt/")) return [entry.slice(5), entry.slice(1)];
+  const versioned = entry.match(/^\/([^/]+)\/(\d+\.\d+\.\d+)$/);
+  if (versioned) return [versioned[1], `${versioned[1]}/${versioned[2]}`];
   return [entry.slice(1)];
 }
 
@@ -156,6 +192,23 @@ function filterProfile(entries, only, skip) {
     if (skipTokens && skipTokens.some((t) => keys.includes(t))) return false;
     return true;
   });
+}
+
+// Pinned lazygit: same script as /lazygit, but with the version baked in
+// instead of fetching "latest" from the GitHub API. The version comes
+// from the URL and is strictly validated, so it can never inject shell.
+function lazygitScript(version) {
+  if (!version) return SCRIPTS["/lazygit"].body;
+  const pinned = SCRIPTS["/lazygit"].body.replace(
+    /^LAZYGIT_VERSION=\$\(curl.*$/m,
+    `LAZYGIT_VERSION="${version}"  # pinned`
+  );
+  return pinned;
+}
+
+// Fail fast at startup if the template ever changes shape.
+if (!lazygitScript("0.0.0").includes('LAZYGIT_VERSION="0.0.0"')) {
+  throw new Error("lazygit pinning template mismatch — check LAZYGIT_SCRIPT");
 }
 
 function bootstrapScript(origin, name, entries, filter = {}) {
@@ -299,6 +352,24 @@ ${dotfileRows}
     </tbody>
   </table>`
     : "";
+  const recent = readRecentInstalls(10);
+  const recentSection = recent.length
+    ? `
+  <h2>Recent installs</h2>
+  <table>
+    <thead><tr><th>When</th><th>What</th><th>Status</th><th>Client</th></tr></thead>
+    <tbody>
+${recent
+  .map(
+    (e) =>
+      `    <tr><td>${escapeHtml(e.ts.replace("T", " ").slice(0, 19))}</td><td><code>${escapeHtml(e.path)}</code></td><td>${e.status}</td><td>${escapeHtml((e.ip || "") + (e.ua ? " · " + e.ua.slice(0, 30) : ""))}</td></tr>`
+  )
+  .join("\n")}
+    </tbody>
+  </table>`
+    : `
+  <h2>Recent installs</h2>
+  <p>No installs logged yet.</p>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -344,7 +415,7 @@ ${dotfileRows}
     th, td { border-color: #2e2a25; }
   }
   @media (max-width: 640px) {
-    td:nth-child(2), th:nth-child(2) { display: none; }
+    .installers td:nth-child(2), .installers th:nth-child(2) { display: none; }
     .cmdrow code { font-size: 0.75rem; }
   }
 </style>
@@ -362,13 +433,14 @@ ${cards}
 
   <h2>Installers</h2>
   <input type="search" id="filter" placeholder="Filter installers…" aria-label="Filter installers">
-  <table>
+  <table class="installers">
     <thead><tr><th>Path</th><th>What it does</th><th>Command</th><th></th></tr></thead>
     <tbody id="rows">
 ${rows}
     </tbody>
   </table>
 ${dotfilesSection}
+${recentSection}
 
   <footer>
     <p>Private network only — anyone who can reach this server can run scripts on your machines. Source: <a href="https://github.com/abdelmomen1985/mo2reg">github.com/abdelmomen1985/mo2reg</a>${COMMIT === "unknown" ? "" : ` · running <a href="https://github.com/abdelmomen1985/mo2reg/commit/${COMMIT}">${escapeHtml(COMMIT.slice(0, 7))}</a>`}</p>
@@ -457,7 +529,11 @@ for (const [name, entries] of Object.entries(PROFILES)) {
       (p.startsWith("/apt/") && /^[a-z0-9][a-z0-9.+-]*$/i.test(p.slice(5))) ||
       (p.startsWith("/dotfiles/") &&
         resolveDotfile(p.slice(10)) &&
-        fs.existsSync(resolveDotfile(p.slice(10))));
+        fs.existsSync(resolveDotfile(p.slice(10)))) ||
+      (() => {
+        const m = p.match(/^(\/[^/]+)\/\d+\.\d+\.\d+$/);
+        return m && SCRIPTS[m[1]];
+      })();
     if (!known) console.error(`profile "${name}": unknown installer ${p}`);
   }
 }
@@ -493,6 +569,15 @@ const server = http.createServer((req, res) => {
       "cache-control": "no-store",
     });
     return res.end(JSON.stringify({ version: VERSION, commit: COMMIT, branch: "main" }) + "\n");
+  }
+
+  if (path === "/log") {
+    const n = Math.min(Math.max(Number(url.searchParams.get("n")) || 50, 1), 500);
+    res.writeHead(200, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    });
+    return res.end(JSON.stringify(readRecentInstalls(n)) + "\n");
   }
 
   if (path === "/list") {
@@ -531,9 +616,11 @@ const server = http.createServer((req, res) => {
         only: parseTokenList(only)?.join(","),
         skip: parseTokenList(skip)?.join(","),
       };
+      logInstall(req, path, 200);
       return shellResponse(res, bootstrapScript(origin, name, entries, filter));
     }
     const names = Object.keys(PROFILES).join(", ");
+    logInstall(req, path, 404);
     return textResponse(res, `Unknown profile "${name}". Available: ${names}\n`, 404);
   }
 
@@ -548,16 +635,20 @@ const server = http.createServer((req, res) => {
     try {
       rel = decodeURIComponent(path.slice(10));
     } catch {
+      logInstall(req, path, 404);
       return textResponse(res, "Dotfile not found.\n", 404);
     }
     const full = resolveDotfile(rel);
     if (full && fs.existsSync(full) && fs.statSync(full).isFile()) {
+      logInstall(req, path, 200);
       return textResponse(res, fs.readFileSync(full, "utf-8"));
     }
+    logInstall(req, path, 404);
     return textResponse(res, "Dotfile not found.\n", 404);
   }
 
   if (REDIRECTS[path]) {
+    logInstall(req, path, 302);
     res.writeHead(302, {
       location: REDIRECTS[path],
       "cache-control": "no-store",
@@ -566,7 +657,16 @@ const server = http.createServer((req, res) => {
   }
 
   if (SCRIPTS[path]) {
+    logInstall(req, path, 200);
     return shellResponse(res, SCRIPTS[path].body);
+  }
+
+  // Pinned version of a script, e.g. /lazygit/0.67.0 — same script with
+  // the version baked in. Strict semver only; anything else is a 404.
+  const pinned = path.match(/^\/lazygit\/(\d+\.\d+\.\d+)$/);
+  if (pinned) {
+    logInstall(req, path, 200);
+    return shellResponse(res, lazygitScript(pinned[1]));
   }
 
   const pkg = path.startsWith("/apt/")
@@ -576,6 +676,7 @@ const server = http.createServer((req, res) => {
       : null;
 
   if (pkg && /^[a-z0-9][a-z0-9.+-]*$/i.test(pkg)) {
+    logInstall(req, path, 200);
     return shellResponse(res, aptScript(pkg));
   }
 
