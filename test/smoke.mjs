@@ -55,12 +55,14 @@ test("registry endpoints", async (t) => {
   assert.match(index.body, /Personal install registry/);
   assert.match(index.body, /\/opencode/);
   assert.match(index.body, /\/lazygit/);
+  assert.match(index.body, /\/bun/);
   assert.match(index.body, /\/install/);
 
   const list = await get("/list");
   assert.equal(list.status, 200);
   assert.match(list.body, /^\/opencode\t/m);
   assert.match(list.body, /^\/lazygit\tinstall script$/m);
+  assert.match(list.body, /^\/bun\tinstall script$/m);
 
   const menu = await get("/install");
   assert.equal(menu.status, 200);
@@ -80,6 +82,13 @@ test("registry endpoints", async (t) => {
   assert.match(lazygit.body, /lazygit_/);
   assert.match(lazygit.body, /Checksum verified/);
   assert.match(lazygit.body, /sha256sum/);
+
+  const bun = await get("/bun");
+  assert.equal(bun.status, 200);
+  assert.match(bun.body, /bun-/);
+  assert.match(bun.body, /Checksum verified/);
+  assert.match(bun.body, /sha256sum/);
+  assert.match(bun.body, /SHASUMS256/);
 
   const apt = await get("/fzf");
   assert.equal(apt.status, 200);
@@ -104,6 +113,7 @@ test("registry endpoints", async (t) => {
   assert.equal(dev.headers["content-type"].split(";")[0], "text/x-shellscript");
   assert.match(dev.body, /\/tailscale/);
   assert.match(dev.body, /\/lazygit/);
+  assert.match(dev.body, /\/bun/);
   assert.match(dev.body, /DRY_RUN/);
 
   const unknownProfile = await get("/bootstrap/nope");
@@ -204,9 +214,23 @@ test("registry endpoints", async (t) => {
   const shortVersion = await get("/lazygit/0.67");
   assert.equal(shortVersion.status, 404);
 
+  // Pinned bun: /bun/<semver> serves the same script with the
+  // version baked in; anything else is a 404.
+  const bunPinned = await get("/bun/1.4.5");
+  assert.equal(bunPinned.status, 200);
+  assert.match(bunPinned.body, /BUN_VERSION="1.4.5"/);
+  assert.match(bunPinned.body, /Checksum verified/);
+  assert.doesNotMatch(bunPinned.body, /releases\/latest/);
+
+  const bunBadVersion = await get("/bun/abc");
+  assert.equal(bunBadVersion.status, 404);
+  const bunShortVersion = await get("/bun/1.4");
+  assert.equal(bunShortVersion.status, 404);
+
   // Install log: installer fetches are logged, /health is not.
   await get("/opencode");
   await get("/lazygit/0.67.0");
+  await get("/bun/1.4.5");
   await get("/health");
   const log = await get("/log");
   assert.equal(log.status, 200);
@@ -215,6 +239,7 @@ test("registry endpoints", async (t) => {
   const paths = entries.map((e) => e.path);
   assert.ok(paths.includes("/opencode"));
   assert.ok(paths.includes("/lazygit/0.67.0"));
+  assert.ok(paths.includes("/bun/1.4.5"));
   assert.ok(!paths.includes("/health"));
   const last = entries[entries.length - 1];
   assert.match(last.ts, /^\d{4}-\d{2}-\d{2}T/);

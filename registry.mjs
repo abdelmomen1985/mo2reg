@@ -211,6 +211,22 @@ if (!lazygitScript("0.0.0").includes('LAZYGIT_VERSION="0.0.0"')) {
   throw new Error("lazygit pinning template mismatch — check LAZYGIT_SCRIPT");
 }
 
+// Pinned bun: same script as /bun, but with the version baked in
+// instead of fetching "latest" from the GitHub API.
+function bunScript(version) {
+  if (!version) return SCRIPTS["/bun"].body;
+  const pinned = SCRIPTS["/bun"].body.replace(
+    /^BUN_VERSION=\$\(curl.*$/m,
+    `BUN_VERSION="${version}"  # pinned`
+  );
+  return pinned;
+}
+
+// Fail fast at startup if the template ever changes shape.
+if (!bunScript("0.0.0").includes('BUN_VERSION="0.0.0"')) {
+  throw new Error("bun pinning template mismatch — check BUN_SCRIPT");
+}
+
 function bootstrapScript(origin, name, entries, filter = {}) {
   if (entries.length === 0) {
     return `#!/usr/bin/env bash
@@ -667,6 +683,12 @@ const server = http.createServer((req, res) => {
   if (pinned) {
     logInstall(req, path, 200);
     return shellResponse(res, lazygitScript(pinned[1]));
+  }
+
+  const bunPinned = path.match(/^\/bun\/(\d+\.\d+\.\d+)$/);
+  if (bunPinned) {
+    logInstall(req, path, 200);
+    return shellResponse(res, bunScript(bunPinned[1]));
   }
 
   const pkg = path.startsWith("/apt/")

@@ -21,6 +21,7 @@ curl -fsSL https://registry.example.com/install | bash   # interactive menu
 | `/install`, `/i`, `/menu` | Interactive installer script (fzf menu, numbered fallback) |
 | `/opencode`, `/micro`, `/bat`, `/rg`, `/jq`, `/tailscale`, `/docker`, `/uv`, `/starship`, `/zoxide` | 302 redirect to the upstream installer |
 | `/lazygit` | Full lazygit install script (latest release from GitHub) |
+| `/bun` | Full bun install script (latest release from GitHub) |
 | `/fzf`, `/tmux`, `/neovim`, `/unzip`, … | `apt-get install` script for that package |
 | `/apt/<pkg>` | `apt-get install` script for any package name |
 
@@ -123,6 +124,7 @@ a way back when a new release breaks something:
 
 ```sh
 curl -fsSL <registry>/lazygit/0.67.0 | bash
+curl -fsSL <registry>/bun/1.4.5 | bash
 ```
 
 The pinned script is the same script with the version baked in, and the
@@ -132,8 +134,8 @@ checksum check still applies. Profiles can pin too:
 dev: ["/lazygit/0.67.0", "/fzf"]
 ```
 
-`?only=lazygit` still matches a pinned entry. Only lazygit supports
-versions today — it's the only installer that downloads a versioned
+`?only=lazygit` still matches a pinned entry. Only lazygit and bun support
+versions today — they're the only installers that download a versioned
 release.
 
 ## Install log
